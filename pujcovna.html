@@ -1170,6 +1170,10 @@ function setScanMode(mode) {
   document.getElementById('mode-return').classList.toggle('active', mode === 'return');
 }
 
+const itemLocks = {};  // id -> čas posledního zápisu (ochrana proti dvojímu půjčení/vrácení)
+function itemLocked(id) { const t = itemLocks[String(id).trim()]; return t && Date.now() - t < 20000; }
+function lockItem(id) { itemLocks[String(id).trim()] = Date.now(); }
+function unlockItem(id) { delete itemLocks[String(id).trim()]; }
 let html5QrCode = null;
 let scanAnimFrame = null;
 let scanBusy = false;
@@ -1293,11 +1297,16 @@ async function processCode(code) {
   if (scanMode === 'loan') {
     const item = state.items.find(i => i.id.trim() === code);
     if (!item) { showToast(`❌ Předmět "${code}" nenalezen`); return; }
-    if (item.stav === 'pujceno') { showToast(`⚠️ "${item.nazev}" je již půjčený`); return; }
+    const activeLoan = state.loans.find(l => l.predmet_id.trim() === item.id.trim() && !l.vraceno);
+    if (item.stav === 'pujceno' || activeLoan || itemLocked(item.id)) {
+      const who = activeLoan ? state.customers.find(c => c.id.trim() === activeLoan.zakaznik_id.trim())?.jmeno || activeLoan.zakaznik_id : '';
+      showToast(`⚠️ "${item.nazev}" (${item.id}) je již půjčený${who ? ' – ' + who : ''}`); return;
+    }
     if (persistentCustomer && persistentCrew) { await quickLoan(item); return; }
     openLoanModal(item);
   } else {
     const loan = state.loans.find(l => l.predmet_id.trim() === code && !l.vraceno);
+    if (itemLocked(code)) { showToast(`⚠️ "${code}" se právě zpracovává`); return; }
     if (!loan) { showToast(`❌ Žádná aktivní půjčka pro "${code}"`); return; }
     if (persistentCrew) { await quickReturn(loan); return; }
     openReturnModal(loan);
@@ -1306,6 +1315,9 @@ async function processCode(code) {
 
 // ── RYCHLÝ REŽIM (bez potvrzování, když je zapamatováno nastavení) ──
 async function quickLoan(item) {
+  if (itemLocked(item.id)) return;
+  lockItem(item.id);
+  if (state.loans.some(l => l.predmet_id.trim() === item.id.trim() && !l.vraceno)) { showToast(`⚠️ "${item.nazev}" je již půjčený`); return; }
   const today = new Date().toISOString().split('T')[0];
   const rd = new Date(); rd.setDate(rd.getDate() + persistentDays);
   const dateStr = rd.toISOString().split('T')[0];
@@ -1333,6 +1345,7 @@ async function quickLoan(item) {
     quickRefresh();
   } catch(e) {
     console.error(e);
+    unlockItem(item.id);
     item.stav = 'dostupny';
     state.loans = state.loans.filter(l => l.predmet_id !== item.id.trim() || l.vraceno);
     showToast('❌ Chyba při půjčení — zkontroluj stav v katalogu');
@@ -1340,6 +1353,8 @@ async function quickLoan(item) {
 }
 
 async function quickReturn(loan) {
+  if (itemLocked(loan.predmet_id)) return;
+  lockItem(loan.predmet_id);
   const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
   try {
     loan.vraceno = true;
@@ -1351,6 +1366,7 @@ async function quickReturn(loan) {
     quickRefresh();
   } catch(e) {
     console.error(e);
+    unlockItem(loan.predmet_id);
     loan.vraceno = false;
     if (item) item.stav = 'pujceno';
     showToast('❌ Chyba při vrácení — zkontroluj stav v katalogu');
@@ -1534,6 +1550,11 @@ function selectCrew(id) {
 }
 
 async function confirmLoan() {
+  if (selectedItem && state.loans.some(l => l.predmet_id.trim() === selectedItem.id.trim() && !l.vraceno)) {
+    showToast('⚠️ Tento předmět je již půjčený'); closeModal('modal-loan'); return;
+  }
+  if (selectedItem && itemLocked(selectedItem.id)) { showToast('⚠️ Předmět se právě zpracovává'); return; }
+  if (selectedItem) lockItem(selectedItem.id);
   if (!selectedCustomer) { showToast('⚠️ Vyber zákazníka nebo zadej název akce'); return; }
   if (!selectedCrewMember) { showToast('⚠️ Vyber člena crew'); return; }
   const btn = document.getElementById('btn-confirm-loan');
@@ -1577,6 +1598,7 @@ async function confirmLoan() {
     showToast(`✅ "${selectedItem.nazev}" půjčeno ${selectedCustomer.jmeno} (crew: ${selectedCrewMember.jmeno})`);
   } catch(e) {
     console.error(e);
+    if (selectedItem) unlockItem(selectedItem.id);
     showToast('❌ Chyba při půjčení');
   } finally {
     delete btn.dataset.busy;
@@ -1626,6 +1648,8 @@ function openReturnModal(loan) {
 }
 
 async function confirmReturn() {
+  if (selectedLoan && itemLocked(selectedLoan.predmet_id)) { showToast('⚠️ Předmět se právě zpracovává'); return; }
+  if (selectedLoan) lockItem(selectedLoan.predmet_id);
   if (!selectedCrewMember) { showToast('⚠️ Vyber, kdo zboží vrací (crew)'); return; }
   const btn = document.getElementById('btn-confirm-return');
   btn.disabled = true;
@@ -1638,6 +1662,7 @@ async function confirmReturn() {
     closeModal('modal-return');
     showToast('✅ Předmět úspěšně vrácen');
   } catch(e) {
+    if (selectedLoan) unlockItem(selectedLoan.predmet_id);
     showToast('❌ Chyba při vrácení');
   } finally {
     delete btn.dataset.busy;
