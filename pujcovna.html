@@ -1144,7 +1144,7 @@ function renderHistory() {
     const overdue = !loan.vraceno && loan.datum_do < today;
     html += `<div class="loan-row ${overdue?'overdue':''}">
       <div class="loan-info">
-        <div class="loan-name">${item?.nazev || loan.predmet_id}</div>
+        <div class="loan-name">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
         <div class="loan-meta">👤 ${customer?.jmeno || loan.zakaznik_id}</div>
         <div class="loan-meta" style="font-family:monospace">${loan.predmet_id}</div>
         ${loan.crew ? `<div class="loan-meta" style="color:#7C3AED">📤 Půjčil: ${loan.crew}</div>` : ''}
