@@ -379,7 +379,8 @@
   <div class="modal">
     <div class="modal-title">↩️ Vrácení předmětu</div>
     <div id="return-info"></div>
-    <div class="field-label">Crew člen při vrácení</div>
+    <div id="return-akce" style="background:#EEF2FF;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:14px;"></div>
+    <div class="field-label">Kdo zboží přijímá zpět (crew) *</div>
     <div id="return-crew-list" style="max-height:120px;overflow-y:auto;margin-bottom:4px;"></div>
     <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--gray);margin-bottom:10px;cursor:pointer;">
       <input type="checkbox" id="remember-return" style="width:16px;height:16px;cursor:pointer;" onchange="toggleRememberReturn()">
@@ -973,7 +974,9 @@ function loanRowHtml(loan, today) {
     <div>
       <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
       <div style="font-size:11px;color:#6B7280;font-family:monospace">${loan.predmet_id}</div>
-      <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}${who ? ' • ' + who : ''}</div>
+      <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}</div>
+      ${loan.crew ? `<div style="font-size:11px;color:#7C3AED">📤 Vydal: ${loan.crew}</div>` : ''}
+      ${loan.vraceno ? `<div style="font-size:11px;color:${loan.vratil ? '#16A34A' : '#9CA3AF'}">📥 Přijal: ${loan.vratil || 'neuvedeno'}</div>` : ''}
     </div>
     <span class="badge ${loan.vraceno?'badge-green':overdue?'badge-red':'badge-blue'}" style="font-size:10px;">${loan.vraceno?'✅ vráceno':overdue?'⚠️ vrátit':'📦 vrátit'}</span>
   </div>`;
@@ -1224,7 +1227,7 @@ function scanFrame() {
       const now = Date.now();
       const anyModalOpen = !!document.querySelector('.modal-overlay:not(.hidden)');
       if (scanBusy || anyModalOpen) return;
-      if (code.data === lastScanCode && now - lastScanTime < 4000) return;
+      if (code.data === lastScanCode && now - lastScanTime < 2000) return;
       lastScanCode = code.data;
       lastScanTime = now;
       scanBusy = true;
@@ -1415,6 +1418,26 @@ function updateLoanSummary() {
   document.getElementById('loan-summary').innerHTML = `Vrátit do: <strong>${dateStr}</strong> &nbsp;|&nbsp; Celkem: <strong style="color:var(--primary)">${total} Kč</strong>`;
 }
 
+function updateConfirmButtons() {
+  const bl = document.getElementById('btn-confirm-loan');
+  if (bl && !bl.dataset.busy) {
+    const ok = !!(selectedCustomer && selectedCrewMember);
+    bl.disabled = !ok;
+    bl.style.opacity = ok ? '' : '0.5';
+    bl.textContent = ok ? `✅ Potvrdit půjčení pro: ${selectedCustomer.jmeno} (${selectedCrewMember.jmeno})`
+      : (!selectedCustomer ? '⚠️ Vyber zákazníka / akci' : '⚠️ Vyber člena crew');
+  }
+  const br = document.getElementById('btn-confirm-return');
+  if (br && !br.dataset.busy) {
+    const ok = !!selectedCrewMember;
+    const cust = state.customers.find(c => c.id.trim() === selectedLoan?.zakaznik_id?.trim());
+    const akce = cust?.jmeno || selectedLoan?.zakaznik_id || '';
+    br.disabled = !ok;
+    br.style.opacity = ok ? '' : '0.5';
+    br.textContent = ok ? `✅ Potvrdit vrácení z: ${akce} (${selectedCrewMember.jmeno})` : '⚠️ Vyber člena crew';
+  }
+}
+
 function renderCustomerSelect() {
   const search = document.getElementById('customer-filter')?.value || '';
   const searchLower = search.toLowerCase();
@@ -1441,6 +1464,7 @@ function renderCustomerSelect() {
 
   if (!html) html = '<div class="empty" style="padding:12px;font-size:13px">Začni psát jméno nebo název akce</div>';
   document.getElementById('customer-select-list').innerHTML = html;
+  updateConfirmButtons();
 }
 
 function selectCustomer(id) {
@@ -1476,6 +1500,7 @@ function renderCrewSelect() {
     });
   }
   document.getElementById('crew-select-list').innerHTML = html;
+  updateConfirmButtons();
 }
 
 function renderReturnCrewSelect() {
@@ -1495,6 +1520,7 @@ function renderReturnCrewSelect() {
     });
   }
   el.innerHTML = html;
+  updateConfirmButtons();
 }
 
 function selectCrew(id) {
@@ -1512,6 +1538,7 @@ async function confirmLoan() {
   if (!selectedCrewMember) { showToast('⚠️ Vyber člena crew'); return; }
   const btn = document.getElementById('btn-confirm-loan');
   btn.disabled = true;
+  btn.dataset.busy = '1';
   btn.textContent = 'Ukládám...';
   try {
     const returnDate = new Date();
@@ -1552,8 +1579,8 @@ async function confirmLoan() {
     console.error(e);
     showToast('❌ Chyba při půjčení');
   } finally {
-    btn.disabled = false;
-    btn.textContent = '✅ Potvrdit půjčení';
+    delete btn.dataset.busy;
+    updateConfirmButtons();
   }
 }
 
@@ -1593,6 +1620,7 @@ function openReturnModal(loan) {
   selectedCrewMember = persistentCrew || null;
   const rr = document.getElementById('remember-return');
   if (rr) rr.checked = !!(persistentCustomer || persistentCrew);
+  document.getElementById('return-akce').innerHTML = `🎪 Vrací se z akce / od zákazníka: <b>${customer?.jmeno || loan.zakaznik_id}</b>`;
   renderReturnCrewSelect();
   document.getElementById('modal-return').classList.remove('hidden');
 }
@@ -1601,6 +1629,7 @@ async function confirmReturn() {
   if (!selectedCrewMember) { showToast('⚠️ Vyber, kdo zboží vrací (crew)'); return; }
   const btn = document.getElementById('btn-confirm-return');
   btn.disabled = true;
+  btn.dataset.busy = '1';
   btn.textContent = 'Ukládám...';
   try {
     await apiPatch(SHEETS.LOANS, 'id', selectedLoan.id, { vraceno: 'true', vratil: selectedCrewMember.jmeno, datum_vraceni: "'" + new Date().toISOString().split('T')[0] });
@@ -1611,8 +1640,8 @@ async function confirmReturn() {
   } catch(e) {
     showToast('❌ Chyba při vrácení');
   } finally {
-    btn.disabled = false;
-    btn.textContent = '✅ Potvrdit vrácení';
+    delete btn.dataset.busy;
+    updateConfirmButtons();
   }
 }
 
