@@ -964,6 +964,21 @@ function handleItemClick(itemId) {
 }
 
 // ── CUSTOMERS ────────────────────────────────────────────────
+function loanRowHtml(loan, today) {
+  const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
+  const overdue = !loan.vraceno && loan.datum_do < today;
+  const who = [loan.crew ? '📤 ' + loan.crew : '', loan.vraceno && loan.vratil ? '📥 ' + loan.vratil : ''].filter(Boolean).join(' • ');
+  const click = !loan.vraceno ? `onclick="openReturnModal(state.loans.find(l=>l.id==='${loan.id}'))" style="cursor:pointer;` : `style="`;
+  return `<div ${click}display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #F3F4F6;font-size:13px;">
+    <div>
+      <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}</div>
+      <div style="font-size:11px;color:#6B7280;font-family:monospace">${loan.predmet_id}</div>
+      <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}${who ? ' • ' + who : ''}</div>
+    </div>
+    <span class="badge ${loan.vraceno?'badge-green':overdue?'badge-red':'badge-blue'}" style="font-size:10px;">${loan.vraceno?'✅ vráceno':overdue?'⚠️ vrátit':'📦 vrátit'}</span>
+  </div>`;
+}
+
 function renderCustomers() {
   const search = document.getElementById('customer-search')?.value.toLowerCase() || '';
   const filtered = state.customers.filter(c =>
@@ -997,18 +1012,7 @@ function renderCustomers() {
           </div>
           <div class="loan-detail-list">
           ${allLoans.length === 0 ? '<div style="font-size:13px;color:var(--gray)">Žádné půjčky</div>' : 
-            allLoans.sort((a,b) => b.datum_od.localeCompare(a.datum_od)).map(loan => {
-              const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
-              const today = new Date().toISOString().split('T')[0];
-              const overdue = !loan.vraceno && loan.datum_do < today;
-              return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #F3F4F6;font-size:13px;">
-                <div>
-                  <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}</div>
-                  <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}${loan.crew ? ' • 👥 '+loan.crew : ''}</div>
-                </div>
-                <span class="badge ${loan.vraceno?'badge-green':overdue?'badge-red':'badge-blue'}" style="font-size:10px;">${loan.vraceno?'✅':overdue?'⚠️':'📦'}</span>
-              </div>`;
-            }).join('')
+            allLoans.sort((a,b) => b.datum_od.localeCompare(a.datum_od)).map(loan => loanRowHtml(loan, new Date().toISOString().split('T')[0])).join('')
           }
           </div>
         </div>
@@ -1043,17 +1047,7 @@ function filterCustomerLoans(id, filter) {
   const listEl = detail.querySelector('.loan-detail-list');
   if (!listEl) return;
   listEl.innerHTML = filtered.length === 0 ? '<div style="font-size:13px;color:var(--gray);padding:4px 0">Žádné záznamy</div>' :
-    filtered.sort((a,b) => b.datum_od.localeCompare(a.datum_od)).map(loan => {
-      const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
-      const overdue = !loan.vraceno && loan.datum_do < today;
-      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #F3F4F6;font-size:13px;">
-        <div>
-          <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}</div>
-          <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}${loan.crew ? ' • 👥 '+loan.crew : ''}</div>
-        </div>
-        <span class="badge ${loan.vraceno?'badge-green':overdue?'badge-red':'badge-blue'}" style="font-size:10px;">${loan.vraceno?'✅':overdue?'⚠️':'📦'}</span>
-      </div>`;
-    }).join('');
+    filtered.sort((a,b) => b.datum_od.localeCompare(a.datum_od)).map(loan => loanRowHtml(loan, today)).join('');
 }
 
 async function deleteCustomer(id, jmeno) {
@@ -1152,7 +1146,9 @@ function renderHistory() {
       <div class="loan-info">
         <div class="loan-name">${item?.nazev || loan.predmet_id}</div>
         <div class="loan-meta">👤 ${customer?.jmeno || loan.zakaznik_id}</div>
-        ${loan.crew ? `<div class="loan-meta" style="color:#7C3AED">🎪 ${loan.crew}</div>` : ''}
+        <div class="loan-meta" style="font-family:monospace">${loan.predmet_id}</div>
+        ${loan.crew ? `<div class="loan-meta" style="color:#7C3AED">📤 Půjčil: ${loan.crew}</div>` : ''}
+        ${loan.vraceno && loan.vratil ? `<div class="loan-meta" style="color:#16A34A">📥 Vrátil: ${loan.vratil}</div>` : ''}
         <div class="loan-meta">${loan.datum_od} → ${loan.datum_do}</div>
       </div>
       <div class="loan-right">
@@ -1344,9 +1340,10 @@ async function quickReturn(loan) {
   const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
   try {
     loan.vraceno = true;
+    loan.vratil = persistentCrew.jmeno;
     if (item) item.stav = 'dostupny';
     showToast(`✅ Vráceno: ${item?.nazev || loan.predmet_id}`);
-    await apiPatch(SHEETS.LOANS, 'id', loan.id, { vraceno: 'true' });
+    await apiPatch(SHEETS.LOANS, 'id', loan.id, { vraceno: 'true', vratil: persistentCrew.jmeno, datum_vraceni: "'" + new Date().toISOString().split('T')[0] });
     await apiPatch(SHEETS.ITEMS, 'id', loan.predmet_id, { stav: 'dostupny' });
     quickRefresh();
   } catch(e) {
@@ -1601,11 +1598,12 @@ function openReturnModal(loan) {
 }
 
 async function confirmReturn() {
+  if (!selectedCrewMember) { showToast('⚠️ Vyber, kdo zboží vrací (crew)'); return; }
   const btn = document.getElementById('btn-confirm-return');
   btn.disabled = true;
   btn.textContent = 'Ukládám...';
   try {
-    await apiPatch(SHEETS.LOANS, 'id', selectedLoan.id, { vraceno: 'true' });
+    await apiPatch(SHEETS.LOANS, 'id', selectedLoan.id, { vraceno: 'true', vratil: selectedCrewMember.jmeno, datum_vraceni: "'" + new Date().toISOString().split('T')[0] });
     await apiPatch(SHEETS.ITEMS, 'id', selectedLoan.predmet_id, { stav: 'dostupny' });
     await loadAll(true);
     closeModal('modal-return');
