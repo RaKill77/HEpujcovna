@@ -675,7 +675,7 @@ function renderDashboard() {
       const od = loan.datum_do < today;
       html += `<div class="loan-row ${od?'overdue':''}">
         <div class="loan-info">
-          <div class="loan-name">${item?.nazev || loan.predmet_id}</div>
+          <div class="loan-name">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
           <div class="loan-meta">👤 ${customer?.jmeno || loan.zakaznik_id}</div>
         </div>
         <div class="loan-right">
@@ -971,7 +971,7 @@ function loanRowHtml(loan, today) {
   const click = !loan.vraceno ? `onclick="openReturnModal(state.loans.find(l=>l.id==='${loan.id}'))" style="cursor:pointer;` : `style="`;
   return `<div ${click}display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #F3F4F6;font-size:13px;">
     <div>
-      <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}</div>
+      <div style="font-weight:600;color:${loan.vraceno?'#6B7280':'#111827'}">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
       <div style="font-size:11px;color:#6B7280;font-family:monospace">${loan.predmet_id}</div>
       <div style="font-size:11px;color:#9CA3AF">${loan.datum_od} → ${loan.datum_do}${who ? ' • ' + who : ''}</div>
     </div>
