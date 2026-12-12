@@ -676,7 +676,7 @@ function renderDashboard() {
       html += `<div class="loan-row ${od?'overdue':''}">
         <div class="loan-info">
           <div class="loan-name">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
-          <div class="loan-meta">👤 ${customer?.jmeno || loan.zakaznik_id}</div>
+          <div class="loan-meta">👤 Půjčil si: ${customer?.jmeno || loan.zakaznik_id}</div>
         </div>
         <div class="loan-right">
           <div class="loan-date" style="color:${od?'#DC2626':'#6B7280'}">${od?'⚠️ ':''} ${loan.datum_do}</div>
@@ -967,7 +967,7 @@ function handleItemClick(itemId) {
 function loanRowHtml(loan, today) {
   const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
   const overdue = !loan.vraceno && loan.datum_do < today;
-  const who = [loan.crew ? '📤 ' + loan.crew : '', loan.vraceno && loan.vratil ? '📥 ' + loan.vratil : ''].filter(Boolean).join(' • ');
+  const who = [loan.crew ? '📤 Vydal: ' + loan.crew : '', loan.vraceno ? '📥 Přijal: ' + (loan.vratil || 'neuvedeno') : ''].filter(Boolean).join(' • ');
   const click = !loan.vraceno ? `onclick="openReturnModal(state.loans.find(l=>l.id==='${loan.id}'))" style="cursor:pointer;` : `style="`;
   return `<div ${click}display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #F3F4F6;font-size:13px;">
     <div>
@@ -1147,8 +1147,8 @@ function renderHistory() {
         <div class="loan-name">${item?.nazev || loan.predmet_id}${[item?.barva, item?.rozmer].filter(Boolean).length ? ' <span style="font-weight:400;color:#6B7280">· ' + [item?.barva, item?.rozmer].filter(Boolean).join(' · ') + '</span>' : ''}</div>
         <div class="loan-meta">👤 ${customer?.jmeno || loan.zakaznik_id}</div>
         <div class="loan-meta" style="font-family:monospace">${loan.predmet_id}</div>
-        ${loan.crew ? `<div class="loan-meta" style="color:#7C3AED">📤 Půjčil: ${loan.crew}</div>` : ''}
-        ${loan.vraceno && loan.vratil ? `<div class="loan-meta" style="color:#16A34A">📥 Vrátil: ${loan.vratil}</div>` : ''}
+        ${loan.crew ? `<div class="loan-meta" style="color:#7C3AED">📤 Vydal: ${loan.crew}</div>` : ''}
+        ${loan.vraceno ? `<div class="loan-meta" style="color:#16A34A">📥 Přijal zpět: ${loan.vratil || 'neuvedeno'}${loan.datum_vraceni ? ' (' + String(loan.datum_vraceni).replace(/^'/,'') + ')' : ''}</div>` : ''}
         <div class="loan-meta">${loan.datum_od} → ${loan.datum_do}</div>
       </div>
       <div class="loan-right">
