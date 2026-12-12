@@ -730,6 +730,7 @@ function clearPersistent() {
 function toggleRememberLoan() {
   const checked = document.getElementById('remember-loan').checked;
   if (checked) {
+    persistentDays = selectedDays || 7;
     if (selectedCustomer) persistentCustomer = selectedCustomer;
     if (selectedCrewMember) persistentCrew = selectedCrewMember;
     const parts = [selectedCustomer?.jmeno, selectedCrewMember?.jmeno].filter(Boolean);
@@ -1172,6 +1173,10 @@ function setScanMode(mode) {
 
 let html5QrCode = null;
 let scanAnimFrame = null;
+let scanBusy = false;
+let lastScanCode = '';
+let lastScanTime = 0;
+let persistentDays = 7;
 
 async function startCamera() {
   try {
@@ -1220,18 +1225,22 @@ function scanFrame() {
       inversionAttempts: 'attemptBoth'
     });
     if (code && code.data) {
-      clearInterval(scanAnimFrame);
-      scanAnimFrame = null;
+      const now = Date.now();
+      const anyModalOpen = !!document.querySelector('.modal-overlay:not(.hidden)');
+      if (scanBusy || anyModalOpen) return;
+      if (code.data === lastScanCode && now - lastScanTime < 4000) return;
+      lastScanCode = code.data;
+      lastScanTime = now;
+      scanBusy = true;
       navigator.vibrate?.(80);
-      stopCamera();
       document.getElementById('scanner-hint').textContent = '✅ Načteno: ' + code.data;
-      processCode(code.data).then(() => {
+      processCode(code.data).finally(() => {
         setTimeout(() => {
-          if (document.getElementById('page-scanner').classList.contains('active')) {
-            document.getElementById('scanner-hint').textContent = 'Namiř kameru na QR kód';
-            startCamera();
-          }
-        }, 2000);
+          scanBusy = false;
+          lastScanTime = Date.now();
+          const h = document.getElementById('scanner-hint');
+          if (h) h.textContent = 'Namiř kameru na další QR kód';
+        }, 1000);
       });
     }
   } catch(e) {
@@ -1286,13 +1295,75 @@ async function processCode(code) {
     const item = state.items.find(i => i.id.trim() === code);
     if (!item) { showToast(`❌ Předmět "${code}" nenalezen`); return; }
     if (item.stav === 'pujceno') { showToast(`⚠️ "${item.nazev}" je již půjčený`); return; }
+    if (persistentCustomer && persistentCrew) { await quickLoan(item); return; }
     openLoanModal(item);
   } else {
     const loan = state.loans.find(l => l.predmet_id.trim() === code && !l.vraceno);
     if (!loan) { showToast(`❌ Žádná aktivní půjčka pro "${code}"`); return; }
+    if (persistentCrew) { await quickReturn(loan); return; }
     openReturnModal(loan);
   }
 }
+
+// ── RYCHLÝ REŽIM (bez potvrzování, když je zapamatováno nastavení) ──
+async function quickLoan(item) {
+  const today = new Date().toISOString().split('T')[0];
+  const rd = new Date(); rd.setDate(rd.getDate() + persistentDays);
+  const dateStr = rd.toISOString().split('T')[0];
+  const crew = persistentCrew;
+  try {
+    // zákazník / akce zadaná jako volný text – ulož jen jednou
+    if (persistentCustomer.id === '__freetext__') {
+      let ex = state.customers.find(c => String(c.jmeno).toLowerCase() === persistentCustomer.jmeno.toLowerCase());
+      if (!ex) {
+        ex = { id: 'Z' + Date.now(), jmeno: persistentCustomer.jmeno, telefon: '', email: '', datum_reg: today };
+        state.customers.push(ex);
+        await apiPost(SHEETS.CUSTOMERS, ex);
+      }
+      persistentCustomer = ex;
+    }
+    const cust = persistentCustomer;
+    const loan = { id: 'L' + Date.now(), predmet_id: item.id.trim(), zakaznik_id: String(cust.id).trim(),
+      datum_od: today, datum_do: dateStr, vraceno: false, cena: String(item.cena_den), crew: crew.jmeno };
+    // okamžitě aktualizuj zobrazení, ať jde skenovat dál
+    item.stav = 'pujceno';
+    state.loans.push(loan);
+    showToast(`✅ ${item.nazev} → ${cust.jmeno} (${crew.jmeno})`);
+    await apiPost(SHEETS.LOANS, { ...loan, datum_od: "'" + today, datum_do: "'" + dateStr, vraceno: 'false' });
+    await apiPatch(SHEETS.ITEMS, 'id', item.id, { stav: 'pujceno' });
+    quickRefresh();
+  } catch(e) {
+    console.error(e);
+    item.stav = 'dostupny';
+    state.loans = state.loans.filter(l => l.predmet_id !== item.id.trim() || l.vraceno);
+    showToast('❌ Chyba při půjčení — zkontroluj stav v katalogu');
+  }
+}
+
+async function quickReturn(loan) {
+  const item = state.items.find(i => i.id.trim() === loan.predmet_id.trim());
+  try {
+    loan.vraceno = true;
+    if (item) item.stav = 'dostupny';
+    showToast(`✅ Vráceno: ${item?.nazev || loan.predmet_id}`);
+    await apiPatch(SHEETS.LOANS, 'id', loan.id, { vraceno: 'true' });
+    await apiPatch(SHEETS.ITEMS, 'id', loan.predmet_id, { stav: 'dostupny' });
+    quickRefresh();
+  } catch(e) {
+    console.error(e);
+    loan.vraceno = false;
+    if (item) item.stav = 'pujceno';
+    showToast('❌ Chyba při vrácení — zkontroluj stav v katalogu');
+  }
+}
+
+let quickRefreshTimer = null;
+function quickRefresh() {
+  // po sérii skenů načti čerstvá data jednou, až je chvíli klid
+  clearTimeout(quickRefreshTimer);
+  quickRefreshTimer = setTimeout(() => loadAll(true), 4000);
+}
+
 
 // ── LOAN MODAL ───────────────────────────────────────────────
 function openLoanModal(item) {
